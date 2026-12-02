@@ -3374,7 +3374,7 @@ describe("agent-runner ext: tool selectors", () => {
     );
   });
 
-  it("isolated: true ignores extSelectors — no extension tools", async () => {
+  it("isolated: true ignores extSelectors — no extension tools and no board tools", async () => {
     setupExtAgent({ extensions: true, builtinToolNames: ["read"], extSelectors: ["ext:foo"] });
     withExtensions({ "/ext/foo.ts": ["foo_tool"] });
     const { session } = createSession("OK");
@@ -3385,6 +3385,13 @@ describe("agent-runner ext: tool selectors", () => {
     const tools = lastToolsPassed();
     expect(tools).toContain("read");
     expect(tools).not.toContain("foo_tool");
+    // An isolated spawn is hermetic. The board tools are injected on every other
+    // spawn, so their absence is the part that makes isolation mean something:
+    // an isolated agent must not read or write the shared board.
+    for (const name of BOARD_TOOL_NAMES) {
+      expect(tools).not.toContain(name);
+      expect(customToolNames()).not.toContain(name);
+    }
     expect(lastLoaderOpts().noExtensions).toBe(true);
   });
 

@@ -16,11 +16,14 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { defineTool, type ExtensionAPI, getAgentDir, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { textResult, textResultParts } from "../tool-result.js";
 import { boardPath, type OpenBoardOptions, openBoard } from "./store.js";
 
-function textResult(text: string, isError = false, details: Record<string, unknown> = {}) {
-  return { content: [{ type: "text" as const, text }], isError, details };
-}
+/** Messages returned by `board_read` when the caller gives no `limit`. */
+const DEFAULT_READ_LIMIT = 200;
+
+/** Largest `limit` `board_read` accepts. */
+const MAX_READ_LIMIT = 1000;
 
 /** Directory that holds every board database. */
 function boardsDir(): string {
@@ -66,7 +69,7 @@ export function createBoardTools(): ToolDefinition[] {
           const path = withBoard(params.board, board => board.path);
           return textResult(`Board "${params.board}" ready at ${path}`, false, { board: params.board, path });
         } catch (error) {
-          return textResult(`Cannot create board "${params.board}": ${(error as Error).message}`, true);
+          return textResult(`Cannot create board "${params.board}": ${(error as Error).message}`, true, {});
         }
       },
     }),
@@ -90,7 +93,7 @@ export function createBoardTools(): ToolDefinition[] {
             messageId: id,
           });
         } catch (error) {
-          return textResult(`Cannot post to board "${params.board}": ${(error as Error).message}`, true);
+          return textResult(`Cannot post to board "${params.board}": ${(error as Error).message}`, true, {});
         }
       },
     }),
@@ -99,21 +102,39 @@ export function createBoardTools(): ToolDefinition[] {
       name: "board_read",
       label: "Board Read",
       description:
-        "Read a board in posting order. Pass `since` with the last id you saw to get only the newer messages. Returns a JSON array of {id, agent, body, at}. A board that does not exist is an error, not an empty list.",
+        "Read a board in posting order. Pass `since` with the last id you saw to get only the newer messages. Pass `limit` to cap how many come back: the newest are kept and older ones are dropped, default 200, maximum 1000. Returns a JSON array of {id, agent, body, at}. A board that does not exist is an error, not an empty list.",
       exposure: "direct",
       parameters: Type.Object({
         board: Type.String({ description: "Board name." }),
         since: Type.Optional(Type.Number({ description: "Return only messages with an id greater than this." })),
+        limit: Type.Optional(
+          Type.Integer({
+            minimum: 1,
+            maximum: MAX_READ_LIMIT,
+            description: `Keep only the newest this many messages. Default ${DEFAULT_READ_LIMIT}, maximum ${MAX_READ_LIMIT}.`,
+          }),
+        ),
       }),
       execute: async (_toolCallId, params) => {
         try {
-          const messages = withBoard(params.board, board => board.read(params.since), { create: false });
-          return textResult(JSON.stringify(messages, null, 2), false, {
-            board: params.board,
-            count: messages.length,
-          });
+          const limit = params.limit ?? DEFAULT_READ_LIMIT;
+          const { messages, total } = withBoard(
+            params.board,
+            board => ({ messages: board.read(params.since, limit), total: board.count(params.since) }),
+            { create: false },
+          );
+          const truncated = total > messages.length;
+          const body = JSON.stringify(messages, null, 2);
+          // The array is the contract, so the note goes in its own part and the
+          // first part stays parseable.
+          return truncated
+            ? textResultParts(
+                [body, `Showing the newest ${messages.length} of ${total} messages. Older messages are not shown.`],
+                { board: params.board, count: messages.length, total, truncated },
+              )
+            : textResult(body, false, { board: params.board, count: messages.length, total, truncated });
         } catch (error) {
-          return textResult(`Cannot read board "${params.board}": ${(error as Error).message}`, true);
+          return textResult(`Cannot read board "${params.board}": ${(error as Error).message}`, true, {});
         }
       },
     }),
@@ -131,7 +152,7 @@ export function createBoardTools(): ToolDefinition[] {
           removeBoardFiles(params.board);
           return textResult(`Closed board "${params.board}".`, false, { board: params.board });
         } catch (error) {
-          return textResult(`Cannot close board "${params.board}": ${(error as Error).message}`, true);
+          return textResult(`Cannot close board "${params.board}": ${(error as Error).message}`, true, {});
         }
       },
     }),

@@ -29,6 +29,7 @@ import {
   writeInitialEntry,
 } from "./output-file.js";
 import { getForegroundOutcomeNote, getStatusNote, partialOutputSuffix } from "./status-note.js";
+import { textResult as sharedTextResult } from "./tool-result.js";
 import type {
   AgentConfig,
   AgentInvocation,
@@ -112,7 +113,7 @@ export interface NestedToolContext {
 }
 
 function textResult(text: string, isError = false) {
-  return { content: [{ type: "text" as const, text }], isError, details: {} };
+  return sharedTextResult(text, isError, {});
 }
 
 function ownsRecord(record: AgentRecord | undefined, parentAgentId: string): record is AgentRecord {

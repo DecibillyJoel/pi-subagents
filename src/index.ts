@@ -60,6 +60,7 @@ import {
 } from "./settings.js";
 import { getForegroundOutcomeNote, getStatusNote, partialOutputSuffix } from "./status-note.js";
 import { toSubagentInfo } from "./subagent-info.js";
+import { textResult as sharedTextResult } from "./tool-result.js";
 import { type AgentInvocation, type AgentMentionMode, type AgentRecord, type CacheRetentionSetting, type JoinMode, type NotificationDetails, type SubagentType, THINKING_LEVELS, type ViewerMarkdownMode, type WidgetMode } from "./types.js";
 import { createMentionProvider, mentionRoster, type TypeInfo } from "./ui/agent-mention.js";
 import {
@@ -107,12 +108,12 @@ import { escapeXml } from "./xml.js";
 
 /** Tool execute return value for a text response. */
 function textResult(msg: string, details?: AgentDetails) {
-  return { content: [{ type: "text" as const, text: msg }], details: details as any };
+  return sharedTextResult(msg, false, details);
 }
 
 /** Tool execute return value for a refused command: same shape, marked failed. */
 function errorResult(msg: string, details?: AgentDetails) {
-  return { ...textResult(msg, details), isError: true };
+  return sharedTextResult(msg, true, details);
 }
 
 export function renderRunningAgentStatus(

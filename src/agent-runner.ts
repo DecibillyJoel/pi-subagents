@@ -1319,12 +1319,13 @@ export async function runAgent(
         (t) => !EXCLUDED_TOOL_NAMES.includes(t) && !disallowedSet?.has(t),
       ),
       ...[...nestedToolNames].filter((t) => !disallowedSet?.has(t)),
-      // StructuredOutput is not filtered through `disallowedSet`, unlike the
-      // nested tools above: the caller asked for a schema, and removing the only
-      // tool that can satisfy it would make the request unsatisfiable by
-      // construction rather than merely restricted.
+      // `structuredToolNames` only: StructuredOutput is not filtered through
+      // `disallowedSet`, unlike the nested tools above. The caller asked for a
+      // schema, and removing the only tool that can satisfy it would make the
+      // request unsatisfiable by construction rather than merely restricted.
       ...structuredToolNames,
-      // Named here because pi gates `customTools` registration on this list.
+      // Board tools are a separate case: named here because pi gates
+      // `customTools` registration on this list.
       ...boardToolNames,
     ];
   } else {
