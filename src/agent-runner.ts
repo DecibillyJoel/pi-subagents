@@ -283,10 +283,11 @@ export function installExtensionToolScope(
     /**
      * Injected `customTools` to keep active regardless of the built-in list.
      *
-     * Two kinds arrive here and they are blocked for different reasons: opt-in
-     * nested-delegation tools share EXCLUDED_TOOL_NAMES' names, and
-     * StructuredOutput is simply not a built-in, so neither survives a `keep`
-     * seeded from `toolNames`.
+     * Three kinds arrive here. Opt-in nested-delegation tools share
+     * EXCLUDED_TOOL_NAMES' names, and StructuredOutput is simply not a built-in,
+     * so neither survives a `keep` seeded from `toolNames`. Board tools are
+     * filtered through `disallowed_tools` before they get here, like the
+     * nested-delegation ones.
      */
     readmitToolNames: Set<string>;
     /** Receives the scope check the child's nested-call gate extension applies. */
@@ -1220,7 +1221,9 @@ export async function runAgent(
   const structuredToolNames = new Set(structuredTools.map(tool => tool.name));
   // On every spawn, `isolated` included: a child reports on the board without
   // asking for a tool first, so this cannot depend on the agent's `tools:` list.
-  const boardTools = createBoardTools();
+  // `disallowed_tools` still wins, so the filter happens here once: customTools,
+  // the re-admit gate and the `noExtensions` allowlist all read this one list.
+  const boardTools = createBoardTools().filter(tool => !disallowedSet?.has(tool.name));
   const boardToolNames = new Set(boardTools.map(tool => tool.name));
   // The tools this spawn asked for, as opposed to the ones every spawn carries.
   // The zero-tool refusal below reads this one, not `readmitToolNames`: an agent

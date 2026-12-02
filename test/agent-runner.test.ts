@@ -1950,6 +1950,46 @@ describe("agent-runner master tool allowlist", () => {
     });
   });
 
+  it("removes a disallowed board tool from the injected customTools under extensions", async () => {
+    // The board tools are injected on every spawn, but `disallowed_tools` still
+    // wins: an agent that denies `board_post` must not receive it at all.
+    vi.mocked(getConfig).mockReturnValueOnce(makeConfig({ extensions: true }));
+    vi.mocked(getAgentConfig).mockReturnValueOnce(
+      makeAgentConfig({ extensions: true, disallowedTools: ["board_post"] }),
+    );
+    vi.mocked(getToolNamesForType).mockReturnValueOnce(BUILTINS_7);
+    withExtensions({ "/ext/ok.ts": ["ok_ext"] });
+    const { session } = createSession("OK");
+    createAgentSession.mockResolvedValue({ session });
+
+    await runAgent(ctx, "Explore", "go", { pi });
+
+    expect(customToolNames()).not.toContain("board_post");
+    expect(customToolNames()).toEqual(expect.arrayContaining(["board_create", "board_read", "board_close"]));
+    expect(lastToolsPassed()).not.toContain("board_post");
+    await expect(
+      session.agent.beforeToolCall?.({ toolCall: { name: "board_post" } }),
+    ).resolves.toMatchObject({ block: true });
+  });
+
+  it("drops a disallowed board tool from the static allowlist when extensions are off", async () => {
+    // The other branch: `sessionTools` is a hard allowlist, so a denied board
+    // tool must not be named there either.
+    vi.mocked(getConfig).mockReturnValueOnce(makeConfig({ extensions: false }));
+    vi.mocked(getAgentConfig).mockReturnValueOnce(
+      makeAgentConfig({ extensions: false, disallowedTools: ["board_post"] }),
+    );
+    vi.mocked(getToolNamesForType).mockReturnValueOnce(BUILTINS_7);
+    const { session } = createSession("OK");
+    createAgentSession.mockResolvedValue({ session });
+
+    await runAgent(ctx, "Explore", "go", { pi });
+
+    expect(lastToolsPassed()).not.toContain("board_post");
+    expect(lastToolsPassed()).toEqual(expect.arrayContaining(["board_create", "board_read", "board_close"]));
+    expect(customToolNames()).not.toContain("board_post");
+  });
+
   it("still strips the orchestration tools under extensions when nesting is OFF", async () => {
     // Guards the negative: without allowed_subagents the EXCLUDED names stay denied
     // and inactive even though an extension registers tools with those very names.

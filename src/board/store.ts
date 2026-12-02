@@ -50,7 +50,12 @@ const SCHEMA =
 export function openBoard(dir: string, name: string): Board {
   const path = boardPath(dir, name);
   mkdirSync(dir, { recursive: true });
-  const db = new DatabaseSync(path);
+  // `timeout` is the busy timeout, and it is what makes parallel posting work:
+  // WAL lets a reader run beside a writer, but two writers still serialize, and
+  // the default timeout of 0 turns the second one into an immediate
+  // "database is locked". Two agents posting in the same second is the case the
+  // board exists for, so the second writer waits for the first to commit.
+  const db = new DatabaseSync(path, { timeout: 5000 });
   // WAL so a reader is never blocked by a writer: agents post and read the same
   // board at the same time.
   db.exec("PRAGMA journal_mode=WAL");

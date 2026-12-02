@@ -1,6 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { Worker } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createBoardTools } from "../src/board/index.js";
 import { openBoard } from "../src/board/store.js";
@@ -20,6 +22,42 @@ describe("board store", () => {
     board.post("alpha", "one");
     board.post("beta", "two");
     expect(board.read().map((m) => m.body)).toEqual(["one", "two"]);
+  });
+
+  it("waits for a concurrent writer instead of losing the post", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "board-"));
+    const board = openBoard(dir, "test-board");
+    // A second connection on the same file holds a write transaction while the
+    // board posts. It runs in a worker because `DatabaseSync` blocks its whole
+    // thread while it waits for the lock, so an in-process timer could never
+    // commit. Without a busy timeout the post fails at once with
+    // "database is locked", which is the message a parallel agent would lose.
+    const script = join(dir, "holder.mjs");
+    writeFileSync(
+      script,
+      `import { DatabaseSync } from "node:sqlite";
+import { parentPort, workerData } from "node:worker_threads";
+const db = new DatabaseSync(workerData.path);
+db.exec("BEGIN IMMEDIATE");
+db.prepare("INSERT INTO messages(agent, body, at) VALUES (?, ?, ?)").run("alpha", "one", new Date().toISOString());
+parentPort.postMessage("locked");
+setTimeout(() => {
+  db.exec("COMMIT");
+  db.close();
+  parentPort.postMessage("committed");
+}, 150);
+`,
+    );
+    const worker = new Worker(pathToFileURL(script), { workerData: { path: board.path } });
+    try {
+      await new Promise((resolve) => worker.once("message", resolve));
+      expect(board.post("beta", "two")).toBe(2);
+      expect(board.read().map((m) => m.body)).toEqual(["one", "two"]);
+    } finally {
+      await worker.terminate();
+      board.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
