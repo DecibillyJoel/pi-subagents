@@ -16,10 +16,10 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { defineTool, type ExtensionAPI, getAgentDir, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { boardPath, openBoard } from "./store.js";
+import { boardPath, type OpenBoardOptions, openBoard } from "./store.js";
 
-function textResult(text: string, isError = false) {
-  return { content: [{ type: "text" as const, text }], isError, details: {} };
+function textResult(text: string, isError = false, details: Record<string, unknown> = {}) {
+  return { content: [{ type: "text" as const, text }], isError, details };
 }
 
 /** Directory that holds every board database. */
@@ -28,8 +28,12 @@ function boardsDir(): string {
 }
 
 /** Open a board, run `fn`, and always close the handle. */
-function withBoard<T>(name: string, fn: (board: ReturnType<typeof openBoard>) => T): T {
-  const board = openBoard(boardsDir(), name);
+function withBoard<T>(
+  name: string,
+  fn: (board: ReturnType<typeof openBoard>) => T,
+  options: OpenBoardOptions = {},
+): T {
+  const board = openBoard(boardsDir(), name, options);
   try {
     return fn(board);
   } finally {
@@ -52,7 +56,7 @@ export function createBoardTools(): ToolDefinition[] {
       name: "board_create",
       label: "Board Create",
       description:
-        "Create an empty message board for parallel subagents. The board is a SQLite file, so every agent that knows its name can post to it. Returns the database path. Posting or reading a board also creates it, so a separate create call is only needed to reserve the name up front.",
+        "Create an empty message board for parallel subagents. The board is a SQLite file, so every agent that knows its name can post to it. Returns the database path. Posting to a board also creates it, so a separate create call is only needed to reserve the name up front.",
       exposure: "direct",
       parameters: Type.Object({
         board: Type.String({ description: "Board name: letters, digits, dot, dash, underscore." }),
@@ -60,7 +64,7 @@ export function createBoardTools(): ToolDefinition[] {
       execute: async (_toolCallId, params) => {
         try {
           const path = withBoard(params.board, board => board.path);
-          return textResult(`Board "${params.board}" ready at ${path}`);
+          return textResult(`Board "${params.board}" ready at ${path}`, false, { board: params.board, path });
         } catch (error) {
           return textResult(`Cannot create board "${params.board}": ${(error as Error).message}`, true);
         }
@@ -81,7 +85,10 @@ export function createBoardTools(): ToolDefinition[] {
       execute: async (_toolCallId, params) => {
         try {
           const id = withBoard(params.board, board => board.post(params.agent, params.body));
-          return textResult(`Posted message ${id} to board "${params.board}".`);
+          return textResult(`Posted message ${id} to board "${params.board}".`, false, {
+            board: params.board,
+            messageId: id,
+          });
         } catch (error) {
           return textResult(`Cannot post to board "${params.board}": ${(error as Error).message}`, true);
         }
@@ -92,7 +99,7 @@ export function createBoardTools(): ToolDefinition[] {
       name: "board_read",
       label: "Board Read",
       description:
-        "Read a board in posting order. Pass `since` with the last id you saw to get only the newer messages. Returns a JSON array of {id, agent, body, at}.",
+        "Read a board in posting order. Pass `since` with the last id you saw to get only the newer messages. Returns a JSON array of {id, agent, body, at}. A board that does not exist is an error, not an empty list.",
       exposure: "direct",
       parameters: Type.Object({
         board: Type.String({ description: "Board name." }),
@@ -100,8 +107,11 @@ export function createBoardTools(): ToolDefinition[] {
       }),
       execute: async (_toolCallId, params) => {
         try {
-          const messages = withBoard(params.board, board => board.read(params.since));
-          return textResult(JSON.stringify(messages, null, 2));
+          const messages = withBoard(params.board, board => board.read(params.since), { create: false });
+          return textResult(JSON.stringify(messages, null, 2), false, {
+            board: params.board,
+            count: messages.length,
+          });
         } catch (error) {
           return textResult(`Cannot read board "${params.board}": ${(error as Error).message}`, true);
         }
@@ -119,7 +129,7 @@ export function createBoardTools(): ToolDefinition[] {
       execute: async (_toolCallId, params) => {
         try {
           removeBoardFiles(params.board);
-          return textResult(`Closed board "${params.board}".`);
+          return textResult(`Closed board "${params.board}".`, false, { board: params.board });
         } catch (error) {
           return textResult(`Cannot close board "${params.board}": ${(error as Error).message}`, true);
         }

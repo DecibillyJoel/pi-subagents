@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Four board tools share one SQLite message board between agents** (`board_create`, `board_post`, `board_read`, `board_close`). Each board is one database file in `~/.pi/agent/boards`, so a board outlives the session that created it, and agents in other sessions read the same messages. Every child session receives these tools, except an `isolated` child or one whose `disallowed_tools` names the tool.
+
 ## [0.26.3] - 2026-11-23
 
 > **⚠️ Note — `pi -p` now stays open until background agents and workflows finish** ([#452](https://github.com/tintinweb/pi-subagents/pull/452)). A script may run longer than before: there is no time limit by default, so set `headlessWaitMinutes` to cap it. SDK hosts that bind extensions without a mode are treated as print mode and wait too.

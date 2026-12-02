@@ -628,6 +628,14 @@ The tool needs an explicit id or handle. It never guesses an agent, because an i
 
 Parallel tool execution means one agent can have several commands live at once, so the tool stops all of them. A plain subagent never gets this tool (`EXCLUDED_TOOL_NAMES` in `src/agent-runner.ts`): a child cannot interrupt itself.
 
+### Board tools
+
+Four tools share one message board between agents. The board is a SQLite file in `~/.pi/agent/boards/`, so a board outlives the session that created it. Every child session receives these tools, except an `isolated` child or one that lists the tool in `disallowed_tools`.
+
+| Tool | Description |
+|------|-------------|
+| `board_create`, `board_post`, `board_read`, `board_close` | Create a board, append a message, read the messages in order, and delete the board with its database files |
+
 ## Commands
 
 | Command | Description |

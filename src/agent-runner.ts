@@ -1219,11 +1219,13 @@ export async function runAgent(
     ? [createStructuredOutputTool(options.structuredOutput, structuredCapture)]
     : [];
   const structuredToolNames = new Set(structuredTools.map(tool => tool.name));
-  // On every spawn, `isolated` included: a child reports on the board without
+  // On every spawn except `isolated`: a child reports on the board without
   // asking for a tool first, so this cannot depend on the agent's `tools:` list.
-  // `disallowed_tools` still wins, so the filter happens here once: customTools,
-  // the re-admit gate and the `noExtensions` allowlist all read this one list.
-  const boardTools = createBoardTools().filter(tool => !disallowedSet?.has(tool.name));
+  // A hermetic child must not write into the boards directory, so `isolated`
+  // removes them. `disallowed_tools` still wins, so the filter happens here
+  // once: customTools, the re-admit gate and the `noExtensions` allowlist all
+  // read this one list.
+  const boardTools = createBoardTools().filter(tool => !disallowedSet?.has(tool.name) && !isolated);
   const boardToolNames = new Set(boardTools.map(tool => tool.name));
   // The tools this spawn asked for, as opposed to the ones every spawn carries.
   // The zero-tool refusal below reads this one, not `readmitToolNames`: an agent
@@ -1311,16 +1313,16 @@ export async function runAgent(
   if (noExtensions) {
     // Strict allowlist: built-ins the agent asked for, plus any opt-in nested
     // tools (whose names would otherwise be dropped as EXCLUDED_TOOL_NAMES) and
-    // the tools every spawn carries. Nothing outside it ever registers.
+    // the tools every non-isolated spawn carries. Nothing outside it registers.
     sessionTools = [
       ...toolNames.filter(
         (t) => !EXCLUDED_TOOL_NAMES.includes(t) && !disallowedSet?.has(t),
       ),
       ...[...nestedToolNames].filter((t) => !disallowedSet?.has(t)),
-      // Not filtered through `disallowedSet`, unlike the nested tools above:
-      // the caller asked for a schema, and removing the only tool that can
-      // satisfy it would make the request unsatisfiable by construction rather
-      // than merely restricted.
+      // StructuredOutput is not filtered through `disallowedSet`, unlike the
+      // nested tools above: the caller asked for a schema, and removing the only
+      // tool that can satisfy it would make the request unsatisfiable by
+      // construction rather than merely restricted.
       ...structuredToolNames,
       // Named here because pi gates `customTools` registration on this list.
       ...boardToolNames,

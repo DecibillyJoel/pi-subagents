@@ -879,9 +879,10 @@ import { createNestedSubagentTools } from "../src/nested-tools.js";
 
 const BUILTINS_7 = ["read", "bash", "edit", "write", "grep", "find", "ls"];
 
-// Every spawn carries the board tools, `isolated` included, so they show up in
-// each allowlist and `customTools` array below. test/board.test.ts pins these
-// names; they are repeated here so a rename fails this file too.
+// A non-isolated spawn carries the board tools, so they show up in each
+// allowlist and `customTools` array below. An `isolated` spawn carries none of
+// them. test/board.test.ts pins these names; they are repeated here so a rename
+// fails this file too.
 const BOARD_TOOL_NAMES = ["board_create", "board_post", "board_read", "board_close"];
 
 function makeAgentConfig(overrides: Record<string, unknown> = {}) {
@@ -1965,7 +1966,7 @@ describe("agent-runner master tool allowlist", () => {
     await runAgent(ctx, "Explore", "go", { pi });
 
     expect(customToolNames()).not.toContain("board_post");
-    expect(customToolNames()).toEqual(expect.arrayContaining(["board_create", "board_read", "board_close"]));
+    expect(customToolNames()).toEqual(["board_create", "board_read", "board_close"]);
     expect(lastToolsPassed()).not.toContain("board_post");
     await expect(
       session.agent.beforeToolCall?.({ toolCall: { name: "board_post" } }),
@@ -1986,7 +1987,7 @@ describe("agent-runner master tool allowlist", () => {
     await runAgent(ctx, "Explore", "go", { pi });
 
     expect(lastToolsPassed()).not.toContain("board_post");
-    expect(lastToolsPassed()).toEqual(expect.arrayContaining(["board_create", "board_read", "board_close"]));
+    expect(lastToolsPassed()).toEqual([...BUILTINS_7, "board_create", "board_read", "board_close"]);
     expect(customToolNames()).not.toContain("board_post");
   });
 
@@ -2405,7 +2406,9 @@ describe("agent-runner async extension tool registration", () => {
 
     // A hard registry gate is the right boundary here: nothing can register
     // asynchronously, so there is no active-set narrowing to maintain.
-    expect(createAgentSession.mock.calls[0][0].tools).toEqual(["read", ...BOARD_TOOL_NAMES]);
+    expect(createAgentSession.mock.calls[0][0].tools).toEqual(["read"]);
+    // Hermetic means hermetic: no board tool may write into the boards directory.
+    expect(customToolNames()).toEqual([]);
     expect(session.setActiveToolsByName).not.toHaveBeenCalled();
     expect(session.agent.beforeToolCall).toBeUndefined();
   });

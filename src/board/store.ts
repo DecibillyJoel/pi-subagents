@@ -7,7 +7,7 @@
  * `openBoard` with a temporary one.
  */
 
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -46,9 +46,19 @@ export function boardPath(dir: string, name: string): string {
 const SCHEMA =
   "CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL)";
 
+export interface OpenBoardOptions {
+  /** When false, a missing database throws instead of being created. */
+  create?: boolean;
+}
+
 /** Open the board `name` in `dir`, creating the directory, file, and table as needed. */
-export function openBoard(dir: string, name: string): Board {
+export function openBoard(dir: string, name: string, options: OpenBoardOptions = {}): Board {
   const path = boardPath(dir, name);
+  // A read must not turn a misspelled name into an empty board, so it opens
+  // with `create: false` and gets an error instead of a new file.
+  if (options.create === false && !existsSync(path)) {
+    throw new Error(`Board "${name}" does not exist.`);
+  }
   mkdirSync(dir, { recursive: true });
   // `timeout` is the busy timeout, and it is what makes parallel posting work:
   // WAL lets a reader run beside a writer, but two writers still serialize, and

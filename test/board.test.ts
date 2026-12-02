@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createBoardTools } from "../src/board/index.js";
-import { openBoard } from "../src/board/store.js";
+import { boardPath, openBoard } from "../src/board/store.js";
 
 describe("board store", () => {
   it("persists a post and reads it back", () => {
@@ -107,5 +107,54 @@ describe("board tools", () => {
     } finally {
       board.close();
     }
+  });
+
+  it("reports a missing board instead of creating an empty one", async () => {
+    const read = createBoardTools().find((tool) => tool.name === "board_read");
+    expect(read).toBeDefined();
+    const result = await (read as any).execute(
+      "tc-read",
+      { board: "no-such-board" },
+      undefined,
+      undefined,
+      undefined,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('Board "no-such-board" does not exist');
+    expect(existsSync(join(agentDir, "boards", "no-such-board.db"))).toBe(false);
+  });
+
+  it("closes a board, removes every database file, and tolerates a second close", async () => {
+    const tools = createBoardTools();
+    const run = (name: string, params: Record<string, unknown>) =>
+      (tools.find((tool) => tool.name === name) as any).execute("tc", params, undefined, undefined, undefined);
+    await run("board_post", { board: "shared", agent: "alpha", body: "done" });
+    const dbPath = join(agentDir, "boards", "shared.db");
+    expect(existsSync(dbPath)).toBe(true);
+    // SQLite removes its WAL side files on a clean close, so create them again
+    // to prove that `board_close` deletes those files too.
+    writeFileSync(`${dbPath}-wal`, "");
+    writeFileSync(`${dbPath}-shm`, "");
+
+    const closed = await run("board_close", { board: "shared" });
+    expect(closed.isError).toBe(false);
+    for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+      expect(existsSync(file)).toBe(false);
+    }
+
+    // A second close finds nothing and must still succeed.
+    const again = await run("board_close", { board: "shared" });
+    expect(again.isError).toBe(false);
+    expect(again.content[0].text).toContain('Closed board "shared"');
+  });
+
+  it("refuses a board name that could escape the boards directory", () => {
+    const dir = join(agentDir, "boards");
+    for (const name of ["../evil", "a/b"]) {
+      expect(() => boardPath(dir, name)).toThrow(/Invalid board name/);
+      expect(() => openBoard(dir, name)).toThrow(/Invalid board name/);
+    }
+    expect(existsSync(join(agentDir, "evil.db"))).toBe(false);
+    expect(existsSync(join(agentDir, "a"))).toBe(false);
   });
 });
