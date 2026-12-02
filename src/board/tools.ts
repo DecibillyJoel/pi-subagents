@@ -1,0 +1,129 @@
+/**
+ * board/tools.ts — the four board tools, registered into the pi session.
+ *
+ * The board is a plain SQLite file under the agent directory, so a subagent
+ * that runs as a separate process still shares it with its parent. These tools
+ * are `direct`: the subagent prompt names them, the model does not have to
+ * discover them.
+ */
+
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { defineTool, type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { boardPath, openBoard } from "./store.js";
+
+function textResult(text: string, isError = false) {
+  return { content: [{ type: "text" as const, text }], isError, details: {} };
+}
+
+/** Directory that holds every board database. */
+function boardsDir(): string {
+  return join(getAgentDir(), "boards");
+}
+
+/** Open a board, run `fn`, and always close the handle. */
+function withBoard<T>(name: string, fn: (board: ReturnType<typeof openBoard>) => T): T {
+  const board = openBoard(boardsDir(), name);
+  try {
+    return fn(board);
+  } finally {
+    board.close();
+  }
+}
+
+/** Remove the database file and the WAL side files SQLite leaves next to it. */
+function removeBoardFiles(name: string): void {
+  const path = boardPath(boardsDir(), name);
+  for (const file of [path, `${path}-wal`, `${path}-shm`]) {
+    rmSync(file, { force: true });
+  }
+}
+
+export function registerBoardTools(pi: ExtensionAPI): void {
+  pi.registerTool(
+    defineTool({
+      name: "board_create",
+      label: "Board Create",
+      description:
+        "Create an empty message board for parallel subagents. The board is a SQLite file, so every agent that knows its name can post to it. Returns the database path. Posting or reading a board also creates it, so a separate create call is only needed to reserve the name up front.",
+      exposure: "direct",
+      parameters: Type.Object({
+        board: Type.String({ description: "Board name: letters, digits, dot, dash, underscore." }),
+      }),
+      execute: async (_toolCallId, params) => {
+        try {
+          const path = withBoard(params.board, board => board.path);
+          return textResult(`Board "${params.board}" ready at ${path}`);
+        } catch (error) {
+          return textResult(`Cannot create board "${params.board}": ${(error as Error).message}`, true);
+        }
+      },
+    }),
+  );
+
+  pi.registerTool(
+    defineTool({
+      name: "board_post",
+      label: "Board Post",
+      description:
+        "Append a message to a board. Post a short status or result so the other agents on the board can read it. Returns the new message id.",
+      exposure: "direct",
+      parameters: Type.Object({
+        board: Type.String({ description: "Board name." }),
+        agent: Type.String({ description: "Your agent name. Readers use it to tell who wrote what." }),
+        body: Type.String({ description: "Message text." }),
+      }),
+      execute: async (_toolCallId, params) => {
+        try {
+          const id = withBoard(params.board, board => board.post(params.agent, params.body));
+          return textResult(`Posted message ${id} to board "${params.board}".`);
+        } catch (error) {
+          return textResult(`Cannot post to board "${params.board}": ${(error as Error).message}`, true);
+        }
+      },
+    }),
+  );
+
+  pi.registerTool(
+    defineTool({
+      name: "board_read",
+      label: "Board Read",
+      description:
+        "Read a board in posting order. Pass `since` with the last id you saw to get only the newer messages. Returns a JSON array of {id, agent, body, at}.",
+      exposure: "direct",
+      parameters: Type.Object({
+        board: Type.String({ description: "Board name." }),
+        since: Type.Optional(Type.Number({ description: "Return only messages with an id greater than this." })),
+      }),
+      execute: async (_toolCallId, params) => {
+        try {
+          const messages = withBoard(params.board, board => board.read(params.since));
+          return textResult(JSON.stringify(messages, null, 2));
+        } catch (error) {
+          return textResult(`Cannot read board "${params.board}": ${(error as Error).message}`, true);
+        }
+      },
+    }),
+  );
+
+  pi.registerTool(
+    defineTool({
+      name: "board_close",
+      label: "Board Close",
+      description: "Delete a board and its messages. Use it when the parallel work is finished.",
+      exposure: "direct",
+      parameters: Type.Object({
+        board: Type.String({ description: "Board name." }),
+      }),
+      execute: async (_toolCallId, params) => {
+        try {
+          removeBoardFiles(params.board);
+          return textResult(`Closed board "${params.board}".`);
+        } catch (error) {
+          return textResult(`Cannot close board "${params.board}": ${(error as Error).message}`, true);
+        }
+      },
+    }),
+  );
+}

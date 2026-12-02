@@ -22,6 +22,7 @@ import { AgentManager, isTopLevelAgent } from "./agent-manager.js";
 import { AGENT_RECORD_ENTRY_TYPE, type AgentRecordEntryData, agentRecordEntryData, findAgentRecordEntry, reopenTarget } from "./agent-record-entry.js";
 import { getAgentConversation, getDefaultMaxTurns, getGraceTurns, getRememberAgents, normalizeMaxTurns, resolveEffectiveMaxTurns, SUBAGENT_TOOL_NAMES, setDefaultMaxTurns, setGraceTurns, setRememberAgents, steerAgent } from "./agent-runner.js";
 import { formatAgentTypeList, getAgentConfig, getAvailableTypes, getConfig, getFallbackSubagent, getModelLabelFromConfig, getToolDescriptionMode, isDefaultsDisabled, NO_FALLBACK, registerAgents, resolveSpawnType, resolveType, setDefaultsDisabled, setFallbackSubagent, setToolDescriptionMode } from "./agent-types.js";
+import { registerBoardTools } from "./board/index.js";
 import { getCacheRetention, setCacheRetention } from "./cache-retention.js";
 import { inChildSessionContext } from "./child-context.js";
 import { describeInterrupt } from "./command-interrupt.js";
@@ -3399,6 +3400,12 @@ Terse command-style prompts produce shallow, generic work.
       return outcome.ok ? textResult(outcome.message) : errorResult(outcome.message);
     },
   }));
+
+  // ---- board tools ----
+
+  // The board is a SQLite file under the agent directory, so a subagent in a
+  // separate process shares it with its parent without an external script.
+  registerBoardTools(pi);
 
   // ---- /agents interactive menu ----
 
