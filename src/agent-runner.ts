@@ -23,6 +23,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { abortable } from "./abortable.js";
 import { BUILTIN_TOOL_NAMES, getAgentConfig, getConfig, getMemoryToolNames, getReadOnlyMemoryToolNames, getToolNamesForType } from "./agent-types.js";
+import { createBoardTools } from "./board/index.js";
 import { getCacheRetention, installCacheRetention } from "./cache-retention.js";
 import { runInChildSessionContext } from "./child-context.js";
 import type { CommandInterruptRegistry } from "./command-interrupt.js";
@@ -1217,18 +1218,27 @@ export async function runAgent(
     ? [createStructuredOutputTool(options.structuredOutput, structuredCapture)]
     : [];
   const structuredToolNames = new Set(structuredTools.map(tool => tool.name));
-  // Re-admitted together at every gate below. Kept as one set so a new injected
-  // tool cannot be added to some of the three gates and forgotten at the rest.
+  // On every spawn, `isolated` included: a child reports on the board without
+  // asking for a tool first, so this cannot depend on the agent's `tools:` list.
+  const boardTools = createBoardTools();
+  const boardToolNames = new Set(boardTools.map(tool => tool.name));
+  // The tools this spawn asked for, as opposed to the ones every spawn carries.
+  // The zero-tool refusal below reads this one, not `readmitToolNames`: an agent
+  // whose own list resolved to nothing is still a misconfiguration, and the
+  // board tools would otherwise mask it.
   //
   // `disallowed_tools` is applied HERE rather than at the gates, because the two
   // kinds answer to it differently: a nested delegation tool is an opt-in the
   // agent's own frontmatter can take back, while StructuredOutput exists only
   // because this call asked for a schema — removing it would make the request
   // unsatisfiable by construction rather than merely restricted.
-  const readmitToolNames = new Set([
+  const requestedToolNames = new Set([
     ...[...nestedToolNames].filter(name => !disallowedSet?.has(name)),
     ...structuredToolNames,
   ]);
+  // Re-admitted together at every gate below. Kept as one set so a new injected
+  // tool cannot be added to some of the three gates and forgotten at the rest.
+  const readmitToolNames = new Set([...requestedToolNames, ...boardToolNames]);
 
   // As in Claude Code, refuse an agent whose `tools:` list resolved to nothing: with
   // no tool it can only narrate calls it cannot make. Extension tools register after
@@ -1249,7 +1259,7 @@ export async function runAgent(
   if (
     (unrecognized.length > 0 || unmatched.length > 0) &&
     toolNames.every((n) => !BUILTIN_TOOL_NAMES.includes(n) || disallowedSet?.has(n)) &&
-    readmitToolNames.size === 0 &&
+    requestedToolNames.size === 0 &&
     !extensionToolsPossible
   ) {
     const reasons = [
@@ -1297,7 +1307,8 @@ export async function runAgent(
   let sessionExcludeTools: string[] | undefined;
   if (noExtensions) {
     // Strict allowlist: built-ins the agent asked for, plus any opt-in nested
-    // tools (whose names would otherwise be dropped as EXCLUDED_TOOL_NAMES).
+    // tools (whose names would otherwise be dropped as EXCLUDED_TOOL_NAMES) and
+    // the tools every spawn carries. Nothing outside it ever registers.
     sessionTools = [
       ...toolNames.filter(
         (t) => !EXCLUDED_TOOL_NAMES.includes(t) && !disallowedSet?.has(t),
@@ -1308,6 +1319,8 @@ export async function runAgent(
       // satisfy it would make the request unsatisfiable by construction rather
       // than merely restricted.
       ...structuredToolNames,
+      // Named here because pi gates `customTools` registration on this list.
+      ...boardToolNames,
     ];
   } else {
     // Deny the orchestration tools EXCEPT the nested ones this agent opted into —
@@ -1393,7 +1406,7 @@ export async function runAgent(
     ...(parentModelRuntime !== undefined && { modelRuntime: parentModelRuntime as never }),
     model,
     tools: sessionTools,
-    customTools: [...nestedTools, ...structuredTools, ...(interruptibleBash ? [interruptibleBash] : [])],
+    customTools: [...nestedTools, ...structuredTools, ...boardTools, ...(interruptibleBash ? [interruptibleBash] : [])],
     resourceLoader: loader,
   };
   if (sessionExcludeTools) {

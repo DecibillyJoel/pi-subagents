@@ -879,6 +879,11 @@ import { createNestedSubagentTools } from "../src/nested-tools.js";
 
 const BUILTINS_7 = ["read", "bash", "edit", "write", "grep", "find", "ls"];
 
+// Every spawn carries the board tools, `isolated` included, so they show up in
+// each allowlist and `customTools` array below. test/board.test.ts pins these
+// names; they are repeated here so a rename fails this file too.
+const BOARD_TOOL_NAMES = ["board_create", "board_post", "board_read", "board_close"];
+
 function makeAgentConfig(overrides: Record<string, unknown> = {}) {
   return {
     name: "test-agent",
@@ -1446,8 +1451,8 @@ describe("agent-runner master tool allowlist", () => {
     // Order is not semantically meaningful (pi-mono dedupes via Set);
     // assert membership and exact size instead.
     const tools = lastToolsPassed();
-    expect(tools).toHaveLength(BUILTINS_7.length + 2);
-    expect(new Set(tools)).toEqual(new Set([...BUILTINS_7, "mcp", "mcp_call"]));
+    expect(tools).toHaveLength(BUILTINS_7.length + 2 + BOARD_TOOL_NAMES.length);
+    expect(new Set(tools)).toEqual(new Set([...BUILTINS_7, "mcp", "mcp_call", ...BOARD_TOOL_NAMES]));
   });
 
   it("enumerates tools across multiple loaded extensions", async () => {
@@ -1524,7 +1529,8 @@ describe("agent-runner master tool allowlist", () => {
 
     expect(createNestedSubagentTools).not.toHaveBeenCalled();
     expect(lastToolsPassed()).not.toContain("Agent");
-    expect(createAgentSession.mock.calls[0][0].customTools).toEqual([]);
+    // Only the board tools every spawn carries — no nested delegation tool.
+    expect(createAgentSession.mock.calls[0][0].customTools?.map((t) => t.name)).toEqual(BOARD_TOOL_NAMES);
   });
 
   it("injects scoped nested tools for an opted-in non-isolated agent", async () => {
@@ -1553,7 +1559,7 @@ describe("agent-runner master tool allowlist", () => {
     expect(lastToolsPassed()).toEqual(expect.arrayContaining([
       "Agent", "get_subagent_result", "steer_subagent",
     ]));
-    expect(createAgentSession.mock.calls[0][0].customTools).toHaveLength(3);
+    expect(createAgentSession.mock.calls[0][0].customTools).toHaveLength(3 + BOARD_TOOL_NAMES.length);
   });
 
   // Claude Code's workflow agents run as `workflow-subagent`, which disallows
@@ -1655,7 +1661,7 @@ describe("agent-runner master tool allowlist", () => {
     const opts = createAgentSession.mock.calls[0][0];
     // (a) not denied at the registry gate, and passed as customTools.
     expect(opts.excludeTools ?? []).not.toContain("Agent");
-    expect(opts.customTools).toHaveLength(3);
+    expect(opts.customTools).toHaveLength(3 + BOARD_TOOL_NAMES.length);
     // (b) survive the active-set renarrow alongside a real extension tool.
     const active = lastToolsPassed();
     expect(active).toEqual(expect.arrayContaining(["Agent", "get_subagent_result", "steer_subagent"]));
@@ -2031,7 +2037,7 @@ describe("agent-runner master tool allowlist", () => {
 
     const tools = lastToolsPassed();
     expect(tools).not.toContain("bash");
-    expect(tools).toEqual(BUILTINS_7.filter((t) => t !== "bash"));
+    expect(tools).toEqual([...BUILTINS_7.filter((t) => t !== "bash"), ...BOARD_TOOL_NAMES]);
   });
 
   it("a spawn's disallowedTools adds to the definition's, in either tool spelling", async () => {
@@ -2047,7 +2053,10 @@ describe("agent-runner master tool allowlist", () => {
 
     await runAgent(ctx, "Explore", "go", { pi, disallowedTools: ["Bash"] });
 
-    expect(lastToolsPassed()).toEqual(BUILTINS_7.filter((t) => t !== "bash" && t !== "write"));
+    expect(lastToolsPassed()).toEqual([
+      ...BUILTINS_7.filter((t) => t !== "bash" && t !== "write"),
+      ...BOARD_TOOL_NAMES,
+    ]);
   });
 
   it("dynamic mode: leaves the allowlist unset, denies via excludeTools, activates post-bind", async () => {
@@ -2356,7 +2365,7 @@ describe("agent-runner async extension tool registration", () => {
 
     // A hard registry gate is the right boundary here: nothing can register
     // asynchronously, so there is no active-set narrowing to maintain.
-    expect(createAgentSession.mock.calls[0][0].tools).toEqual(["read"]);
+    expect(createAgentSession.mock.calls[0][0].tools).toEqual(["read", ...BOARD_TOOL_NAMES]);
     expect(session.setActiveToolsByName).not.toHaveBeenCalled();
     expect(session.agent.beforeToolCall).toBeUndefined();
   });
@@ -3258,7 +3267,7 @@ describe("agent-runner ext: tool selectors", () => {
 
     expect(lastLoaderOpts().noExtensions).toBe(true);
     const tools = lastToolsPassed();
-    expect(tools).toEqual(["read"]);
+    expect(tools).toEqual(["read", ...BOARD_TOOL_NAMES]);
     expect(tools).not.toContain("foo_tool");
     expect(onToolActivity).toHaveBeenCalledWith(
       expect.objectContaining({

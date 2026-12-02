@@ -3,4 +3,4 @@
  */
 
 export { type Board, boardPath, type Message, openBoard } from "./store.js";
-export { registerBoardTools } from "./tools.js";
+export { createBoardTools, registerBoardTools } from "./tools.js";

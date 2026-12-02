@@ -1,15 +1,20 @@
 /**
- * board/tools.ts — the four board tools, registered into the pi session.
+ * board/tools.ts — the four board tools.
  *
  * The board is a plain SQLite file under the agent directory, so a subagent
  * that runs as a separate process still shares it with its parent. These tools
  * are `direct`: the subagent prompt names them, the model does not have to
  * discover them.
+ *
+ * `createBoardTools()` builds them without an `ExtensionAPI`, because a
+ * subagent session never re-enters this extension (see the early return in
+ * `index.ts`). `agent-runner.ts` injects the result as `customTools` instead.
+ * `registerBoardTools()` is the parent's own registration path.
  */
 
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { defineTool, type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { defineTool, type ExtensionAPI, getAgentDir, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { boardPath, openBoard } from "./store.js";
 
@@ -40,8 +45,9 @@ function removeBoardFiles(name: string): void {
   }
 }
 
-export function registerBoardTools(pi: ExtensionAPI): void {
-  pi.registerTool(
+/** Build the four board tools. No `ExtensionAPI`, so a child session can be handed them. */
+export function createBoardTools(): ToolDefinition[] {
+  return [
     defineTool({
       name: "board_create",
       label: "Board Create",
@@ -60,9 +66,7 @@ export function registerBoardTools(pi: ExtensionAPI): void {
         }
       },
     }),
-  );
 
-  pi.registerTool(
     defineTool({
       name: "board_post",
       label: "Board Post",
@@ -83,9 +87,7 @@ export function registerBoardTools(pi: ExtensionAPI): void {
         }
       },
     }),
-  );
 
-  pi.registerTool(
     defineTool({
       name: "board_read",
       label: "Board Read",
@@ -105,9 +107,7 @@ export function registerBoardTools(pi: ExtensionAPI): void {
         }
       },
     }),
-  );
 
-  pi.registerTool(
     defineTool({
       name: "board_close",
       label: "Board Close",
@@ -125,5 +125,11 @@ export function registerBoardTools(pi: ExtensionAPI): void {
         }
       },
     }),
-  );
+  ];
+}
+
+export function registerBoardTools(pi: ExtensionAPI): void {
+  for (const tool of createBoardTools()) {
+    pi.registerTool(tool);
+  }
 }
