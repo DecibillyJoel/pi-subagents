@@ -32,6 +32,23 @@ const MAX_AGENT_ROWS = 5;
 const TICK_MS = 200;
 /** How long a finished agent lingers in the list before it drops out. */
 const FINISHED_LINGER_MS = 4000;
+/** Coalesce window for PI WEB roster notifications: one notify per burst. */
+const FLEET_NOTIFY_COALESCE_MS = 2000;
+
+/**
+ * Whether a non-TUI surface gets roster notifications instead of the widget.
+ *
+ * The list is a render-only `belowEditor` widget and needs a TUI, so on PI WEB
+ * it never appears. A notification is then the only way the user learns that
+ * agents were added, finished or dropped out. On by default; the settings page
+ * can switch it off.
+ */
+let fleetNotify = true;
+
+/** Whether PI WEB roster notifications are on. */
+export function getFleetNotify(): boolean { return fleetNotify; }
+/** Set whether PI WEB roster notifications are on. */
+export function setFleetNotify(b: boolean): void { fleetNotify = b; }
 
 /** Minimal UI surface the FleetView needs from `ctx.ui` (structural subset). */
 export type FleetUICtx = {
@@ -86,6 +103,23 @@ type FleetEntry = MainEntry | WorkflowEntry | AgentEntry;
 function entryKey(entry: FleetEntry | undefined): string | undefined {
   if (!entry) return undefined;
   return entry.kind === "main" ? "main" : entry.kind === "agent" ? `agent:${entry.record.id}` : `workflow:${entry.workflow.id}`;
+}
+
+/**
+ * One line naming a roster row, for a PI WEB notification.
+ *
+ * The label carries the status on purpose: `flushNotify` compares labels, so a
+ * status move shows up as a change without a second field to diff.
+ */
+function describeEntry(entry: FleetEntry): string {
+  if (entry.kind === "main") return "main";
+  if (entry.kind === "workflow") {
+    const run = entry.workflow;
+    return `workflow ${run.name} — ${run.status}, ${run.doneCount}/${run.totalCount}`;
+  }
+  const record = entry.record;
+  const name = record.handle ?? record.alias ?? `${record.type}#${record.id.slice(0, 8)}`;
+  return `${name} — ${record.status}`;
 }
 
 /** `11s` — integer seconds, no decimal/suffix (matches Claude Code, unlike formatMs). */
@@ -172,6 +206,14 @@ export class FleetList {
    * minus the close handle, because that overlay belongs to the extension.
    */
   private viewingWorkflowId: string | undefined;
+  /** True on PI WEB and other non-TUI surfaces: no widget, notifications instead. */
+  private webUi = false;
+  /** Armed by the first lifecycle event of a burst; see `scheduleNotify`. */
+  private notifyTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Roster key to one-line label, as of the last notification. */
+  private lastRoster = new Map<string, string>();
+  /** Injected PI WEB replacement for the conversation overlay. */
+  private openAgentOnWebUi: ((record: AgentRecord) => void) | undefined;
 
   constructor(
     private manager: AgentManager,
@@ -239,6 +281,26 @@ export class FleetList {
     this.inputUnsub = ui.onTerminalInput(data => this.handleKey(data));
   }
 
+  /**
+   * Tell the list it is on a surface without a TUI (PI WEB, `rpc` mode).
+   *
+   * There the widget cannot render and `onTerminalInput` never fires, so a
+   * notification is the only output left. The mode is pushed in rather than
+   * read off `ctx`: `ctx.mode` lives on the extension context, while
+   * `FleetUICtx` is a structural subset of `ctx.ui` and carries no mode.
+   */
+  setWebUi(webUi: boolean): void {
+    if (webUi === this.webUi) return;
+    this.webUi = webUi;
+    this.lastRoster = new Map();
+    this.update();
+  }
+
+  /** Inject the PI WEB replacement for the conversation overlay. */
+  setOpenAgentOnWebUi(open: (record: AgentRecord) => void): void {
+    this.openAgentOnWebUi = open;
+  }
+
   /** Ensure the re-render timer is running (called when an agent spawns). */
   ensureTimer(): void {
     if (!this.timer) this.timer = setInterval(() => this.update(), TICK_MS);
@@ -254,6 +316,7 @@ export class FleetList {
 
   dispose(): void {
     if (this.timer) { clearInterval(this.timer); this.timer = undefined; }
+    if (this.notifyTimer) { clearTimeout(this.notifyTimer); this.notifyTimer = undefined; }
     this.inputUnsub?.();
     this.inputUnsub = undefined;
     if (this.viewerClose) { this.viewerClose(); this.viewerClose = undefined; }
@@ -272,6 +335,12 @@ export class FleetList {
   /** Re-register/refresh the below-editor widget; clears it when nothing remains. */
   update(): void {
     if (!this.ui) return;
+    if (this.webUi) {
+      // No widget to refresh, and no re-render tick to keep alive: the only
+      // output left is a notification, so arm that instead.
+      this.scheduleNotify();
+      return;
+    }
     // A run with no agents of its own left in the list is still worth a row —
     // it is the thing the user opens to see what its children did. Read off the
     // roster for the same reason activation does: two counts of "is there
@@ -308,6 +377,60 @@ export class FleetList {
     } else {
       this.tui?.requestRender();
     }
+  }
+
+  // ---- PI WEB notifications ----
+
+  /**
+   * Arm the coalescing timer.
+   *
+   * Lifecycle events arrive in bursts — a parent and its three children can
+   * spawn inside the same second — so one notification per burst beats four.
+   * The timer is not restarted on each call: the window closes a fixed
+   * `FLEET_NOTIFY_COALESCE_MS` after the first event, not the last.
+   */
+  private scheduleNotify(): void {
+    if (!fleetNotify || !this.ui || this.notifyTimer) return;
+    this.notifyTimer = setTimeout(() => {
+      this.notifyTimer = undefined;
+      this.flushNotify();
+    }, FLEET_NOTIFY_COALESCE_MS);
+  }
+
+  /**
+   * Diff the roster against the last notification and emit one summary.
+   *
+   * A row's label carries its status, so all three events fall out of one
+   * diff: a new key is an add, a changed label is a status move such as
+   * running to completed, and a missing key is a leave.
+   */
+  private flushNotify(): void {
+    const ui = this.ui;
+    if (!ui) return;
+    const entries = this.roster();
+    const current = new Map<string, string>();
+    for (const entry of entries) {
+      const key = entryKey(entry);
+      if (key !== undefined) current.set(key, describeEntry(entry));
+    }
+    const previous = this.lastRoster;
+    this.lastRoster = current;
+    // `main` alone is an empty fleet. Reporting empty to empty would fire on
+    // every tick, and there is nothing to say.
+    if (current.size <= 1 && previous.size <= 1) return;
+
+    const changes: string[] = [];
+    for (const [key, label] of current) {
+      const before = previous.get(key);
+      if (before === undefined) changes.push(`+ ${label}`);
+      else if (before !== label) changes.push(`→ ${label}`);
+    }
+    for (const key of previous.keys()) {
+      if (!current.has(key)) changes.push(`− ${key}`);
+    }
+    if (changes.length === 0) return;
+
+    ui.notify([...changes, ...entries.map(entry => `  ${describeEntry(entry)}`)].join("\n"), "info");
   }
 
   // ---- Roster ----
@@ -584,6 +707,12 @@ export class FleetList {
     if (!this.ui) return;
     if (!record.session) {
       this.ui.notify(`Agent is ${record.status} — no session available.`, "info");
+      return;
+    }
+    if (this.webUi) {
+      // No overlay on PI WEB. Hand the record back to the extension, which
+      // reports where the transcript lives so it can be opened from /resume.
+      this.openAgentOnWebUi?.(record);
       return;
     }
     const session = record.session;

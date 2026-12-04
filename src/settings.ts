@@ -194,6 +194,12 @@ export interface SubagentsSettings {
    */
   rememberAgents?: boolean;
   /**
+   * Whether a non-TUI surface (PI WEB) gets a notification when the agent
+   * roster changes, in place of the below-editor fleet widget it cannot draw.
+   * Defaults to `true`. Off leaves PI WEB with no fleet feedback at all.
+   */
+  fleetNotify?: boolean;
+  /**
    * Prompt-cache retention for subagent model calls: `none`, `short` (5 min on
    * Anthropic) or `long` (1 hour). Defaults to `inherit`, which leaves pi's
    * default — and its `PI_CACHE_RETENTION` environment variable — in charge.
@@ -412,6 +418,7 @@ export interface SettingsAppliers {
   setFleetView: (b: boolean) => void;
   setAgentMentions: (mode: AgentMentionMode) => void;
   setRememberAgents: (b: boolean) => void;
+  setFleetNotify: (b: boolean) => void;
   setCacheRetention: (v: CacheRetentionSetting) => void;
   setWidgetMode: (mode: WidgetMode) => void;
   setOutputTranscript: (b: boolean) => void;
@@ -500,6 +507,7 @@ export const SETTING_DEFAULTS: { readonly [K in keyof Required<SubagentsSettings
   fleetView: true,
   agentMentions: "model",
   rememberAgents: true,
+  fleetNotify: true,
   cacheRetention: "inherit",
   widgetMode: "background",
   outputTranscript: true,
@@ -582,6 +590,9 @@ function sanitize(raw: unknown): SubagentsSettings {
   }
   if (typeof r.rememberAgents === "boolean") {
     out.rememberAgents = r.rememberAgents;
+  }
+  if (typeof r.fleetNotify === "boolean") {
+    out.fleetNotify = r.fleetNotify;
   }
   if (typeof r.cacheRetention === "string" && VALID_CACHE_RETENTIONS.has(r.cacheRetention)) {
     out.cacheRetention = r.cacheRetention as CacheRetentionSetting;
@@ -760,6 +771,7 @@ export function applySettings(s: SubagentsSettings, appliers: SettingsAppliers):
   if (typeof s.fleetView === "boolean") appliers.setFleetView(s.fleetView);
   if (s.agentMentions) appliers.setAgentMentions(s.agentMentions);
   if (typeof s.rememberAgents === "boolean") appliers.setRememberAgents(s.rememberAgents);
+  if (typeof s.fleetNotify === "boolean") appliers.setFleetNotify(s.fleetNotify);
   if (s.cacheRetention) appliers.setCacheRetention(s.cacheRetention);
   if (s.widgetMode) appliers.setWidgetMode(s.widgetMode);
   if (typeof s.outputTranscript === "boolean") appliers.setOutputTranscript(s.outputTranscript);

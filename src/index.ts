@@ -85,7 +85,7 @@ import {
 } from "./ui/agent-widget.js";
 import { createAgentsMenu } from "./ui/agents-menu.js";
 import { ConversationViewer, getConversationOverlayOptions, type ViewerBackgroundAction } from "./ui/conversation-viewer.js";
-import { FleetList, type FleetUICtx, type FleetWorkflow } from "./ui/fleet-list.js";
+import { FleetList, type FleetUICtx, type FleetWorkflow, getFleetNotify, setFleetNotify } from "./ui/fleet-list.js";
 import { createSettingsPage, type SettingsPageDeps } from "./ui/settings-menu.js";
 import { isWebUi } from "./ui/surface.js";
 import { renderWorkflowCard, renderWorkflowEntryCard } from "./ui/workflow-card.js";
@@ -841,6 +841,10 @@ export default function (pi: ExtensionAPI) {
     if (ctx.hasUI) {
       widget.setUICtx(ctx.ui);
       fleet.setUICtx(ctx.ui as any);
+      // PI WEB and the other RPC surfaces cannot draw the below-editor widget,
+      // so the fleet reports roster changes as notifications instead.
+      fleet.setWebUi(isWebUi(ctx));
+      fleet.setOpenAgentOnWebUi(record => ctx.ui.notify(describeAgentForResume(record), "info"));
       watchHandoffKey(ctx.ui);
     }
     manager.clearCompleted(true);
@@ -1648,6 +1652,7 @@ export default function (pi: ExtensionAPI) {
     setFleetView: setFleetViewEnabled,
     setAgentMentions: setAgentMentionMode,
     setRememberAgents,
+    setFleetNotify,
     setCacheRetention,
     setWidgetMode: setWidgetMode,
     setOutputTranscript: setOutputTranscriptDefault,
@@ -3529,6 +3534,7 @@ Terse command-style prompts produce shallow, generic work.
       fleetView: isFleetViewEnabled(),
       agentMentions: getAgentMentionMode(),
       rememberAgents: getRememberAgents(),
+      fleetNotify: getFleetNotify(),
       cacheRetention: getCacheRetention(),
       widgetMode: getWidgetMode(),
       outputTranscript: getOutputTranscriptDefault(),
@@ -3862,6 +3868,13 @@ Terse command-style prompts produce shallow, generic work.
           values: ["on", "off"],
         },
         {
+          id: "fleetNotify",
+          label: "Fleet notifications on web",
+          description: "On PI WEB, report agent roster changes as notifications. The below-editor fleet widget needs a TUI, so it cannot be drawn there",
+          currentValue: getFleetNotify() ? "on" : "off",
+          values: ["on", "off"],
+        },
+        {
           id: "cacheRetention",
           label: "Prompt cache retention",
           description:
@@ -4166,6 +4179,10 @@ Terse command-style prompts produce shallow, generic work.
         const enabled = value === "on";
         setRememberAgents(enabled);
         notifyApplied(ctx, target, `Remember agents ${enabled ? "enabled" : "disabled"}`);
+      } else if (id === "fleetNotify") {
+        const enabled = value === "on";
+        setFleetNotify(enabled);
+        notifyApplied(ctx, target, `Fleet notifications ${enabled ? "enabled" : "disabled"}`);
       } else if (id === "cacheRetention") {
         setCacheRetention(value as CacheRetentionSetting);
         notifyApplied(ctx, target, `Prompt cache retention set to ${value}`);

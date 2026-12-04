@@ -427,7 +427,7 @@ describe("/agents → Settings writes only the changed setting", () => {
     // Package agents is on by default because no gate is set at all.
     writeJson(globalFile(), { packageAgents: false });
     const agents = boot();
-    const { ctx, page } = drivePage([...toRow(21), DEL]);
+    const { ctx, page } = drivePage([...toRow(22), DEL]);
 
     await agents(ctx);
 
@@ -710,6 +710,6 @@ describe("/agents → Settings filter and height", () => {
     expect(page.lines.length).toBeLessThanOrEqual(24);
     expect(page.lines[0]).toContain("Subagent Settings");
     expect(page.screen).toMatch(/^> Report usage to session +off\b/m);
-    expect(page.screen).toContain("(31/31)");
+    expect(page.screen).toContain("(32/32)");
   });
 });

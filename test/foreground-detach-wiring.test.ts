@@ -42,11 +42,16 @@ vi.mock("../src/ui/fleet-list.js", () => ({
     /** The real one peeks at the TUI's focused component; tests flip this. */
     editorHasFocus = vi.fn(() => true);
     setEnabled = vi.fn();
+    setWebUi = vi.fn();
+    setOpenAgentOnWebUi = vi.fn();
     update = vi.fn();
     ensureTimer = vi.fn();
     onAgentFinished = vi.fn();
     dispose = vi.fn();
   },
+  // The real module exports these, and index.ts imports them at module load.
+  getFleetNotify: () => true,
+  setFleetNotify: vi.fn(),
 }));
 
 import { runAgent } from "../src/agent-runner.js";
