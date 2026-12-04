@@ -23,6 +23,18 @@ import { isWebUi } from "./surface.js";
 import { createViewerKeys } from "./viewer-keys.js";
 import { WORKFLOW_DIALOG_HEIGHT_PCT, WorkflowDialog } from "./workflow-dialog.js";
 
+/**
+ * The run controls a surface without overlays can offer, as labels.
+ *
+ * `select` returns the label, so these are compared by value rather than by
+ * index — a reordered list must not silently turn "leave it running" into
+ * "kill the run".
+ */
+const WEB_UI_LEAVE = "Leave it running";
+const WEB_UI_PAUSE = "Pause the run";
+const WEB_UI_RESUME = "Resume the run";
+const WEB_UI_KILL = "Kill the run";
+
 /** Everything the menu and the inspector need from the extension around them. */
 export interface WorkflowMenuDeps {
   /**
@@ -100,8 +112,9 @@ export function createAgentDetailSource(getRecord: (id: string) => AgentRecord |
  *
  * PI WEB and the other RPC surfaces implement `notify`, `select`, `confirm` and
  * `input` only, so the dialog's keys have nowhere to land. The run is reported
- * as one message instead, and killing it is the only action offered — it is
- * the one action that cannot wait for a surface with a keyboard.
+ * as one message instead, and its controls become a `select`: pause, resume or
+ * kill. Opening the inspector is a read, so nothing acts unless the reader picks
+ * it — the first option leaves the run alone.
  */
 async function showWorkflowDialogOnWebUi(
   ctx: ExtensionCommandContext,
@@ -121,16 +134,26 @@ async function showWorkflowDialogOnWebUi(
   }
   ctx.ui.notify(lines.join("\n"), "info");
 
-  // Only a live run can be killed, and only once.
+  // Opening the inspector is a read, so no action may be implied by it. The
+  // reader picks one, and the first option leaves the run untouched.
   if (task.status !== "running" && task.status !== "paused") return;
   if (task.abortController.signal.aborted) return;
-  const kill = await ctx.ui.confirm(
-    `Kill workflow "${name}"?`,
-    "Running agents are stopped and the run is recorded as killed. This cannot be undone.",
-  );
-  if (!kill) return;
-  task.abortController.abort();
-  ctx.ui.notify(`Stopped workflow "${name}".`, "info");
+
+  const running = task.status === "running";
+  const pauseOrResume = running ? WEB_UI_PAUSE : WEB_UI_RESUME;
+  const pick = await ctx.ui.select(`Workflow "${name}"`, [WEB_UI_LEAVE, pauseOrResume, WEB_UI_KILL]);
+  if (pick === WEB_UI_KILL) {
+    task.abortController.abort();
+    ctx.ui.notify(`Stopped workflow "${name}".`, "info");
+    return;
+  }
+  if (pick === WEB_UI_PAUSE) {
+    if (pauseWorkflowTask(task)) ctx.ui.notify(`Paused workflow "${name}".`, "info");
+    return;
+  }
+  if (pick === WEB_UI_RESUME) {
+    if (resumeWorkflowTask(task)) ctx.ui.notify(`Resumed workflow "${name}".`, "info");
+  }
 }
 
 export async function showWorkflowDialog(
