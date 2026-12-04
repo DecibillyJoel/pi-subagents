@@ -17,7 +17,9 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { AgentRecord } from "../types.js";
 import { type AgentDetail, agentDetailFromMessages, displayText } from "../workflow/agent-detail.js";
+import { collapse, stats } from "../workflow/progress.js";
 import { pauseWorkflowTask, resumeWorkflowTask, type WorkflowTask } from "../workflow/task.js";
+import { isWebUi } from "./surface.js";
 import { createViewerKeys } from "./viewer-keys.js";
 import { WORKFLOW_DIALOG_HEIGHT_PCT, WorkflowDialog } from "./workflow-dialog.js";
 
@@ -93,11 +95,53 @@ export function createAgentDetailSource(getRecord: (id: string) => AgentRecord |
  * hints from the actions it is handed, so the footer advertises exactly what
  * works — see `WorkflowDialogActions`.
  */
+/**
+ * The run inspector on a surface with no overlays.
+ *
+ * PI WEB and the other RPC surfaces implement `notify`, `select`, `confirm` and
+ * `input` only, so the dialog's keys have nowhere to land. The run is reported
+ * as one message instead, and killing it is the only action offered — it is
+ * the one action that cannot wait for a surface with a keyboard.
+ */
+async function showWorkflowDialogOnWebUi(
+  ctx: ExtensionCommandContext,
+  task: WorkflowTask,
+): Promise<void> {
+  const name = task.meta?.name ?? task.id;
+  const folded = collapse(task.workflowProgress);
+  const counts = stats(task.workflowProgress, task.agentCount);
+
+  const failed = counts.failedCount > 0 ? `, ${counts.failedCount} failed` : "";
+  const lines = [`Workflow ${name} — ${task.status}`, `${counts.done}/${counts.total} done${failed}`];
+  for (const agent of folded.agents) {
+    // The row carries the state; the error rides along because a failed agent
+    // is the only row a reader acts on.
+    const reason = agent.error === undefined ? "" : ` (${agent.error.replace(/\s+/g, " ").slice(0, 120)})`;
+    lines.push(`  ${agent.index + 1}. ${agent.label} — ${agent.state}${reason}`);
+  }
+  ctx.ui.notify(lines.join("\n"), "info");
+
+  // Only a live run can be killed, and only once.
+  if (task.status !== "running" && task.status !== "paused") return;
+  if (task.abortController.signal.aborted) return;
+  const kill = await ctx.ui.confirm(
+    `Kill workflow "${name}"?`,
+    "Running agents are stopped and the run is recorded as killed. This cannot be undone.",
+  );
+  if (!kill) return;
+  task.abortController.abort();
+  ctx.ui.notify(`Stopped workflow "${name}".`, "info");
+}
+
 export async function showWorkflowDialog(
   ctx: ExtensionCommandContext,
   task: WorkflowTask,
   deps: WorkflowMenuDeps,
 ): Promise<void> {
+  if (isWebUi(ctx)) {
+    await showWorkflowDialogOnWebUi(ctx, task);
+    return;
+  }
   // Overlaid on the same terms as the conversation viewer, because they are
   // reached the same way: both are rows of the fleet list, and opening one
   // must not behave unlike opening the other. Inline, the frame would render
