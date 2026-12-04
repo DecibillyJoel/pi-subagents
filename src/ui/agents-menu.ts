@@ -25,6 +25,7 @@ import { agentTree } from "./agent-tree.js";
 import { formatDuration, getDisplayName } from "./agent-widget.js";
 import { showSchedulesMenu } from "./schedule-menu.js";
 import { selectItem } from "./select-item.js";
+import { isWebUi } from "./surface.js";
 import { showWorkflowsMenu, type WorkflowMenuDeps } from "./workflow-menu.js";
 
 export interface AgentsMenuDeps {
@@ -149,7 +150,7 @@ export function createAgentsMenu(deps: AgentsMenuDeps): { showAgentsMenu(ctx: Ex
     // only. The SettingsList below needs ctx.ui.custom, which is TUI-only, so
     // fall back to a flat selector everywhere else.
     let selected: string | undefined;
-    if (ctx.mode === "tui") {
+    if (!isWebUi(ctx)) {
       selected = await ctx.ui.custom<string | undefined>((_tui, _theme, _kb, done) => {
         const slTheme = getSettingsListTheme();
         const list = new SettingsList(
