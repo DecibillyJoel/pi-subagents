@@ -452,7 +452,12 @@ export class FleetList {
     const tail = entries.map(entry => `  ${describeEntry(entry)}`);
     const shown = tail.length > WEB_UI_ROSTER_MAX ? tail.slice(0, WEB_UI_ROSTER_MAX) : tail;
     if (shown.length < tail.length) shown.push(`  +${tail.length - shown.length} more`);
-    ui.notify([...changes, ...shown].join("\n"), "info");
+    // A wide fan-out can also flood the change lines, so they get the same cap.
+    const head =
+      changes.length > WEB_UI_ROSTER_MAX
+        ? [...changes.slice(0, WEB_UI_ROSTER_MAX), `+${changes.length - WEB_UI_ROSTER_MAX} more changes`]
+        : changes;
+    ui.notify([...head, ...shown].join("\n"), "info");
   }
 
   // ---- Roster ----
