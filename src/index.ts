@@ -86,10 +86,12 @@ import { createAgentsMenu } from "./ui/agents-menu.js";
 import { ConversationViewer, getConversationOverlayOptions, type ViewerBackgroundAction } from "./ui/conversation-viewer.js";
 import { FleetList, type FleetUICtx, type FleetWorkflow } from "./ui/fleet-list.js";
 import { createSettingsPage, type SettingsPageDeps } from "./ui/settings-menu.js";
+import { isWebUi } from "./ui/surface.js";
 import { renderWorkflowCard, renderWorkflowEntryCard } from "./ui/workflow-card.js";
 import { WorkflowCardRedraws } from "./ui/workflow-card-redraw.js";
 import { openWorkflowFromFleet, type WorkflowMenuDeps } from "./ui/workflow-menu.js";
 import { getLifetimeCost, getLifetimeTotal, getSessionContextPercent, type LifetimeUsage, PendingUsagePool, toReportedUsage } from "./usage.js";
+import { agentDetailFromMessages, displayText } from "./workflow/agent-detail.js";
 import { decideWorkflowCollision, FOREIGN_WORKFLOW_TOOL_NAMES } from "./workflow/collisions.js";
 import { WORKFLOW_ENTRY_TYPE, type WorkflowEntryData, workflowEntryData } from "./workflow/entry.js";
 import { createWorkflowHost } from "./workflow/host.js";
@@ -3432,9 +3434,40 @@ Terse command-style prompts produce shallow, generic work.
     return `${label} (→ ${resolvedFull.replace(/-\d{8}$/, "")})`;
   }
 
+  /**
+   * A one-notice stand-in for the conversation viewer on a surface that cannot
+   * draw one. The child's transcript is a real session file, so the useful
+   * thing to hand over is the name to pick in `/resume`, plus enough of the
+   * answer to recognise it.
+   */
+  function describeAgentForResume(record: AgentRecord): string {
+    const name = record.handle ?? record.alias ?? `${record.type}#${record.id.slice(0, 8)}`;
+    const lines = [`${name} — ${record.status}`];
+    const sessionName = record.session?.sessionManager.getSessionName();
+    if (sessionName) lines.push(`Session: ${sessionName}`);
+    if (record.sessionFile) lines.push(`File: ${record.sessionFile}`);
+    const outcome = record.session ? agentDetailFromMessages(record.session.messages).outcome : undefined;
+    if (outcome) lines.push(`Last: ${firstLine(outcome, 160)}`);
+    return lines.join("\n");
+  }
+
+  /** The first non-empty line, clamped, so a notice stays one readable row. */
+  function firstLine(text: string, max: number): string {
+    const line = displayText(text).split("\n").map(l => l.trim()).find(l => l.length > 0) ?? "";
+    return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+  }
+
   async function viewAgentConversation(ctx: ExtensionCommandContext, record: AgentRecord) {
     if (!record.session) {
       ctx.ui.notify(`Agent is ${record.status === "queued" ? "queued" : "expired"} — no session available.`, "info");
+      return;
+    }
+
+    // The viewer is a TUI overlay. On a surface without custom components the
+    // only useful thing is the name to pick in `/resume`, so hand over that
+    // and the tail of the answer instead of drawing nothing.
+    if (isWebUi(ctx)) {
+      ctx.ui.notify(describeAgentForResume(record), "info");
       return;
     }
 
@@ -3610,6 +3643,7 @@ Terse command-style prompts produce shallow, generic work.
    * `scope` is the file changes are written to. It starts at the default rule
    * and Tab switches it; the list always shows the effective (merged) values.
    */
+
   async function showSettings(ctx: ExtensionCommandContext) {
     let scope: SettingsScope = defaultSettingsScope(process.cwd());
     function buildItems(): SettingItem[] {
