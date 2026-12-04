@@ -136,6 +136,28 @@ describe("workflow inspector on a surface with no overlays", () => {
     ]);
     expect(task.status).toBe("running");
     expect(notify).toHaveBeenLastCalledWith('Resumed workflow "wf_web03".', "info");
+    // The TUI handlers announce the change so the card follows. Match it.
+    expect(deps.onTaskChange).toHaveBeenCalledWith(task);
+  });
+
+  it("folds a wide run instead of flooding the reader", async () => {
+    const task = runningTask("wf_web05");
+    task.status = "completed";
+    task.agentCount = 20;
+    task.workflowProgress = Array.from({ length: 20 }, (_, index) => ({
+      type: "workflow_agent" as const,
+      index,
+      label: `agent${index}`,
+      state: "done" as const,
+    }));
+    const { ctx, notify } = webCtx(undefined);
+
+    await showWorkflowDialog(ctx as any, task, deps);
+
+    const message = notify.mock.calls[0]?.[0] as string;
+    // 12 rows, then the count of the rest.
+    expect(message).toContain("+8 more agents");
+    expect(message.split("\n")).toHaveLength(2 + 12 + 1);
   });
 
   it("offers no action once the run has settled", async () => {

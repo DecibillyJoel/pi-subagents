@@ -35,6 +35,9 @@ const WEB_UI_PAUSE = "Pause the run";
 const WEB_UI_RESUME = "Resume the run";
 const WEB_UI_KILL = "Kill the run";
 
+/** Rows listed under the summary before the rest are folded into a count. */
+const WEB_UI_AGENT_MAX = 12;
+
 /** Everything the menu and the inspector need from the extension around them. */
 export interface WorkflowMenuDeps {
   /**
@@ -119,6 +122,7 @@ export function createAgentDetailSource(getRecord: (id: string) => AgentRecord |
 async function showWorkflowDialogOnWebUi(
   ctx: ExtensionCommandContext,
   task: WorkflowTask,
+  deps: WorkflowMenuDeps,
 ): Promise<void> {
   const name = task.meta?.name ?? task.id;
   const folded = collapse(task.workflowProgress);
@@ -126,12 +130,16 @@ async function showWorkflowDialogOnWebUi(
 
   const failed = counts.failedCount > 0 ? `, ${counts.failedCount} failed` : "";
   const lines = [`Workflow ${name} — ${task.status}`, `${counts.done}/${counts.total} done${failed}`];
-  for (const agent of folded.agents) {
+  // A 40-agent run would otherwise fill a phone screen with rows.
+  const rows = folded.agents;
+  const shownRows = rows.slice(0, WEB_UI_AGENT_MAX);
+  for (const agent of shownRows) {
     // The row carries the state; the error rides along because a failed agent
     // is the only row a reader acts on.
     const reason = agent.error === undefined ? "" : ` (${agent.error.replace(/\s+/g, " ").slice(0, 120)})`;
     lines.push(`  ${agent.index + 1}. ${agent.label} — ${agent.state}${reason}`);
   }
+  if (shownRows.length < rows.length) lines.push(`  +${rows.length - shownRows.length} more agents`);
   ctx.ui.notify(lines.join("\n"), "info");
 
   // Opening the inspector is a read, so no action may be implied by it. The
@@ -148,11 +156,18 @@ async function showWorkflowDialogOnWebUi(
     return;
   }
   if (pick === WEB_UI_PAUSE) {
-    if (pauseWorkflowTask(task)) ctx.ui.notify(`Paused workflow "${name}".`, "info");
+    if (pauseWorkflowTask(task)) {
+      // The TUI handlers announce the change, so the card follows. Match it.
+      deps.onTaskChange(task);
+      ctx.ui.notify(`Paused workflow "${name}".`, "info");
+    }
     return;
   }
   if (pick === WEB_UI_RESUME) {
-    if (resumeWorkflowTask(task)) ctx.ui.notify(`Resumed workflow "${name}".`, "info");
+    if (resumeWorkflowTask(task)) {
+      deps.onTaskChange(task);
+      ctx.ui.notify(`Resumed workflow "${name}".`, "info");
+    }
   }
 }
 
@@ -162,7 +177,7 @@ export async function showWorkflowDialog(
   deps: WorkflowMenuDeps,
 ): Promise<void> {
   if (isWebUi(ctx)) {
-    await showWorkflowDialogOnWebUi(ctx, task);
+    await showWorkflowDialogOnWebUi(ctx, task, deps);
     return;
   }
   // Overlaid on the same terms as the conversation viewer, because they are
