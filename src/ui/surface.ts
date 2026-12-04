@@ -18,10 +18,12 @@ export interface ModeCarrier {
  * True when the surface has no custom-component UI, so callers must use
  * `notify`, `select`, `confirm` or `input` instead of `ctx.ui.custom`.
  *
- * This covers PI WEB, which runs pi in `rpc` mode. pi sets `mode` to `"rpc"`
- * in `dist/modes/rpc/rpc-mode.js` and to `"tui"` in the interactive mode. The
- * print and json modes set no `mode` at all, so they take the rich path; that
- * is harmless because neither runs a UI loop to fall back from.
+ * This covers PI WEB, which runs pi in `rpc` mode. pi sets `mode` on every
+ * real context: `"tui"` in the interactive mode, `"rpc"` in
+ * `dist/modes/rpc/rpc-mode.js`, and `"print"` or `"json"` from
+ * `dist/modes/print-mode.js`. Only `"tui"` can draw a custom component, so
+ * every other mode takes the flat path. Print and json never run a UI loop, so
+ * the flat path costs them nothing.
  *
  * An absent `mode` therefore only happens in a partial context built by hand,
  * which is what the tests do. That case keeps the rich path, because it is what
