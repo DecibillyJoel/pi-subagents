@@ -47,6 +47,7 @@ import {
   defaultSettingsScope,
   isNumericSettingKey,
   loadSettings,
+  NUMERIC_SETTING_BOUNDS,
   SETTING_DEFAULTS,
   type SettingsAppliers,
   type SettingsScope,
@@ -3643,6 +3644,54 @@ Terse command-style prompts produce shallow, generic work.
    * `scope` is the file changes are written to. It starts at the default rule
    * and Tab switches it; the list always shows the effective (merged) values.
    */
+  /**
+   * The settings page for surfaces that implement only `select`, `input` and
+   * `confirm` — PI WEB and the other RPC modes. `ctx.ui.custom` cannot render
+   * there, so the page becomes one pick, one change, and a return.
+   */
+  async function showSettingsOnWebUi(ctx: ExtensionCommandContext, deps: SettingsPageDeps): Promise<void> {
+    const { scope, file } = deps.header();
+    const items = deps.buildItems();
+    if (items.length === 0) {
+      ctx.ui.notify("No settings available.", "info");
+      return;
+    }
+    const tags = deps.fileTags();
+    // The scope and the file ride in the title, and the setting's own file
+    // rides in the label: `select` has no second column and no header.
+    const labels = items.map(item => {
+      const tag = tags(item.id);
+      return `${item.label} — ${item.currentValue}${tag ? ` (${tag})` : ""}`;
+    });
+    const pick = await ctx.ui.select(`Settings (${scope}: ${file})`, labels);
+    const index = pick === undefined ? -1 : labels.indexOf(pick);
+    if (index < 0) return;
+    const item = items[index];
+    if (!item) return;
+
+    if (isNumericSettingKey(item.id)) {
+      const { min, max } = NUMERIC_SETTING_BOUNDS[item.id];
+      const typed = await ctx.ui.input(`${item.label} (${min}–${max}, now ${item.currentValue})`, item.currentValue);
+      if (typed === undefined) return;
+      const trimmed = typed.trim();
+      const n = Number(trimmed);
+      if (trimmed === "" || !Number.isInteger(n) || n < min || n > max) {
+        ctx.ui.notify(`${item.label}: enter a whole number from ${min} to ${max}.`, "warning");
+        return;
+      }
+      deps.apply(item.id, String(n));
+      return;
+    }
+
+    const values = item.values ?? [];
+    if (values.length === 0) {
+      ctx.ui.notify(`${item.label} has no values to choose from.`, "warning");
+      return;
+    }
+    const chosen = await ctx.ui.select(item.label, values);
+    if (chosen === undefined) return;
+    deps.apply(item.id, chosen);
+  }
 
   async function showSettings(ctx: ExtensionCommandContext) {
     let scope: SettingsScope = defaultSettingsScope(process.cwd());
@@ -4175,6 +4224,10 @@ Terse command-style prompts produce shallow, generic work.
         scope = scope === "global" ? "project" : "global";
       },
     };
+    if (isWebUi(ctx)) {
+      await showSettingsOnWebUi(ctx, deps);
+      return;
+    }
     await ctx.ui.custom<undefined>((tui, theme, kb, done) => createSettingsPage(deps, tui, theme, kb, () => done(undefined)));
   }
 
