@@ -145,26 +145,38 @@ export function createAgentsMenu(deps: AgentsMenuDeps): { showAgentsMenu(ctx: Ex
 
     const legend = sourceLegend(configs);
 
-    const selected = await ctx.ui.custom<string | undefined>((_tui, _theme, _kb, done) => {
-      const slTheme = getSettingsListTheme();
-      const list = new SettingsList(
-        items,
-        Math.min(items.length, 12),
-        slTheme,
-        id => done(id), // Enter/Space on a row → return that agent's name
-        () => done(undefined), // Esc → cancel
-      );
-      const container = new Container();
-      container.addChild(new Text("Agent types", 0, 0));
-      if (legend) container.addChild(new Text(slTheme.hint(legend), 0, 0));
-      container.addChild(new Spacer(1));
-      container.addChild(list);
-      return {
-        render: (w: number) => container.render(w),
-        invalidate: () => container.invalidate(),
-        handleInput: (data: string) => list.handleInput?.(data),
-      };
-    });
+    // PI WEB and the other RPC surfaces implement select, confirm and input
+    // only. The SettingsList below needs ctx.ui.custom, which is TUI-only, so
+    // fall back to a flat selector everywhere else.
+    let selected: string | undefined;
+    if (ctx.mode === "tui") {
+      selected = await ctx.ui.custom<string | undefined>((_tui, _theme, _kb, done) => {
+        const slTheme = getSettingsListTheme();
+        const list = new SettingsList(
+          items,
+          Math.min(items.length, 12),
+          slTheme,
+          id => done(id), // Enter/Space on a row → return that agent's name
+          () => done(undefined), // Esc → cancel
+        );
+        const container = new Container();
+        container.addChild(new Text("Agent types", 0, 0));
+        if (legend) container.addChild(new Text(slTheme.hint(legend), 0, 0));
+        container.addChild(new Spacer(1));
+        container.addChild(list);
+        return {
+          render: (w: number) => container.render(w),
+          invalidate: () => container.invalidate(),
+          handleInput: (data: string) => list.handleInput?.(data),
+        };
+      });
+    } else {
+      // The model rides in the label because select has no second column.
+      const labels = items.map(item => `${item.label} — ${item.currentValue}`);
+      const pick = await ctx.ui.select("Agent types", labels);
+      const index = pick === undefined ? -1 : labels.indexOf(pick);
+      selected = index >= 0 ? items[index].id : undefined;
+    }
 
     if (selected && getAgentConfig(selected)) {
       await showAgentDetail(ctx, selected);
