@@ -3680,8 +3680,10 @@ Terse command-style prompts produce shallow, generic work.
       const typed = await ctx.ui.input(`${item.label} (${min}–${max}, now ${item.currentValue})`, item.currentValue);
       if (typed === undefined) return;
       const trimmed = typed.trim();
-      const n = Number(trimmed);
-      if (trimmed === "" || !Number.isInteger(n) || n < min || n > max) {
+      // `Number("0x10")` and `Number("1e3")` are both integers, so the digits
+      // are checked on the string before any conversion happens.
+      const n = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+      if (!Number.isInteger(n) || n < min || n > max) {
         ctx.ui.notify(`${item.label}: enter a whole number from ${min} to ${max}.`, "warning");
         return;
       }
