@@ -1478,3 +1478,37 @@ describe("FleetList command controls", () => {
     expect(bar).toContain("i interrupt");
   });
 });
+
+describe("FleetList on a surface with no widget", () => {
+  it("reports the roster once per burst instead of drawing a widget", () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness([makeRecord({ id: "a1", status: "running" })]);
+      const setWidget = vi.spyOn(h.ui, "setWidget");
+      h.fleet.setWebUi(true);
+      h.fleet.update();
+      // Nothing is registered on this surface: the notification is the output.
+      expect(setWidget).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(2000);
+      const notices = h.notices();
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toContain("+ general-purpose#a1 — running");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops the re-render tick, so no interval outlives the widget", () => {
+    // The TUI path arms a stats tick from update(); the web path has nothing to
+    // redraw, so leaving it armed would spin every TICK_MS for the whole session.
+    const clear = vi.spyOn(globalThis, "clearInterval");
+    try {
+      const h = harness([makeRecord({ id: "a1", status: "running" })]);
+      h.fleet.setWebUi(true);
+      h.fleet.update();
+      expect(clear).toHaveBeenCalled();
+    } finally {
+      clear.mockRestore();
+    }
+  });
+});

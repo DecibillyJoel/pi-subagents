@@ -36,6 +36,13 @@ const FINISHED_LINGER_MS = 4000;
 const FLEET_NOTIFY_COALESCE_MS = 2000;
 
 /**
+ * Roster rows listed under a notification before the rest are counted.
+ *
+ * A wide fan-out would otherwise push one message past what a phone shows.
+ */
+const WEB_UI_ROSTER_MAX = 8;
+
+/**
  * Whether a non-TUI surface gets roster notifications instead of the widget.
  *
  * The list is a render-only `belowEditor` widget and needs a TUI, so on PI WEB
@@ -292,6 +299,12 @@ export class FleetList {
   setWebUi(webUi: boolean): void {
     if (webUi === this.webUi) return;
     this.webUi = webUi;
+    // A timer armed on the old surface would fire its notification onto the new
+    // one, which may be a TUI with its own roster widget.
+    if (this.notifyTimer) {
+      clearTimeout(this.notifyTimer);
+      this.notifyTimer = undefined;
+    }
     this.lastRoster = new Map();
     this.update();
   }
@@ -336,8 +349,13 @@ export class FleetList {
   update(): void {
     if (!this.ui) return;
     if (this.webUi) {
-      // No widget to refresh, and no re-render tick to keep alive: the only
-      // output left is a notification, so arm that instead.
+      // No widget to refresh, so the re-render tick has nothing to redraw. Stop
+      // it, or it runs every TICK_MS for the life of the session on this
+      // surface. The only output left is a notification, so arm that instead.
+      if (this.timer) {
+        clearInterval(this.timer);
+        this.timer = undefined;
+      }
       this.scheduleNotify();
       return;
     }
@@ -425,12 +443,16 @@ export class FleetList {
       if (before === undefined) changes.push(`+ ${label}`);
       else if (before !== label) changes.push(`→ ${label}`);
     }
-    for (const key of previous.keys()) {
-      if (!current.has(key)) changes.push(`− ${key}`);
+    for (const [key, label] of previous) {
+      // The remembered label names the agent. The key alone is an internal id.
+      if (!current.has(key)) changes.push(`− ${label}`);
     }
     if (changes.length === 0) return;
 
-    ui.notify([...changes, ...entries.map(entry => `  ${describeEntry(entry)}`)].join("\n"), "info");
+    const tail = entries.map(entry => `  ${describeEntry(entry)}`);
+    const shown = tail.length > WEB_UI_ROSTER_MAX ? tail.slice(0, WEB_UI_ROSTER_MAX) : tail;
+    if (shown.length < tail.length) shown.push(`  +${tail.length - shown.length} more`);
+    ui.notify([...changes, ...shown].join("\n"), "info");
   }
 
   // ---- Roster ----
