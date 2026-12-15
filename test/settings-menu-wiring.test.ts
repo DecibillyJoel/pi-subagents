@@ -26,6 +26,7 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
   }),
 }));
 
+import { getSessionLayout, setSessionLayout } from "../src/agent-runner.js";
 import { getCacheRetention, setCacheRetention } from "../src/cache-retention.js";
 import subagentsExtension from "../src/index.js";
 import { loadSettings } from "../src/settings.js";
@@ -427,8 +428,7 @@ describe("/agents → Settings writes only the changed setting", () => {
     // Package agents is on by default because no gate is set at all.
     writeJson(globalFile(), { packageAgents: false });
     const agents = boot();
-    const { ctx, page } = drivePage([...toRow(22), DEL]);
-
+    const { ctx, page } = drivePage([...toRow(23), DEL]);
     await agents(ctx);
 
     expect(readJson(globalFile())).toEqual({});
@@ -487,7 +487,7 @@ describe("/agents → Settings writes only the changed setting", () => {
     const first = drivePage([]);
     await agents(first.ctx);
     expect(first.page.header).toContain("Saving to: Global · Tab to switch");
-    expect(first.page.header).toContain("agent-dir/subagents.json");
+    expect(first.page.header).toContain(join("agent-dir", "subagents.json"));
 
     writeJson(projectFile(), {});
     const second = drivePage([]);
@@ -554,8 +554,9 @@ describe("/agents → Settings filter and height", () => {
     if (originalHome == null) delete process.env.HOME;
     else process.env.HOME = originalHome;
     rmSync(cwd, { recursive: true, force: true });
-    // Module state, set by the Prompt cache retention row test below.
+    // Module state, set by the Prompt cache retention and session layout row tests below.
     setCacheRetention("inherit");
+    setSessionLayout("per-parent");
   });
 
   it("typing filters rows by label, not by the file tag", async () => {
@@ -691,6 +692,17 @@ describe("/agents → Settings filter and height", () => {
     expect(notify).toHaveBeenCalledWith(expect.stringContaining("Prompt cache retention set to short"), "info");
   });
 
+  it("Enter on the Subagent session layout row saves flat and applies it to the next spawn", async () => {
+    const agents = boot();
+    const { ctx, notify } = drivePage([..."session layout", DOWN, ENTER]);
+
+    await agents(ctx);
+
+    expect(readJson(globalFile())).toEqual({ sessionLayout: "flat" });
+    expect(getSessionLayout()).toBe("flat");
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("Subagent session layout set to flat"), "info");
+  });
+
   it("Enter on a filtered number row opens the editor for that row", async () => {
     const agents = boot();
     const { ctx } = drivePage([..."grace", DOWN, ...typeValue("9")]);
@@ -710,6 +722,6 @@ describe("/agents → Settings filter and height", () => {
     expect(page.lines.length).toBeLessThanOrEqual(24);
     expect(page.lines[0]).toContain("Subagent Settings");
     expect(page.screen).toMatch(/^> Report usage to session +off\b/m);
-    expect(page.screen).toContain("(32/32)");
+    expect(page.screen).toContain("(33/33)");
   });
 });

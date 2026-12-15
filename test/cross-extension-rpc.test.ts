@@ -38,6 +38,7 @@ describe("cross-extension RPC", () => {
       waitForSettled: vi.fn().mockResolvedValue(true),
       isSettling: vi.fn().mockReturnValue(false),
       getRecord: vi.fn().mockReturnValue({}),
+      getSaved: vi.fn().mockReturnValue(undefined),
       listAgents: vi.fn().mockReturnValue([]),
       isNotificationPending: vi.fn().mockReturnValue(false),
       consumeResult: vi.fn().mockReturnValue(true),
@@ -79,6 +80,7 @@ describe("cross-extension RPC", () => {
       expect([...FEATURES]).toEqual([
         "consume", "steer", "get", "list", "owned-lifecycle", "stop-settles", "settling", "notification-pending",
         "workflow-events", "workflow-get", "workflow-list", "workflow-result", "workflow-args", "workflow-logs",
+        "saved-records",
       ]);
     });
 
@@ -722,6 +724,20 @@ describe("cross-extension RPC", () => {
 
       await vi.waitFor(() => expect(reply).toHaveBeenCalled());
       expect(reply).toHaveBeenCalledWith({ success: false, error: "Agent not found" });
+    });
+
+    it("get answers from the saved record once the agent is no longer in memory", async () => {
+      (manager.getRecord as ReturnType<typeof vi.fn>).mockReturnValue(undefined);
+      const saved = { id: "gone", status: "stopped", stopReason: "session_end", saved: true };
+      (manager.getSaved as ReturnType<typeof vi.fn>).mockReturnValue(saved);
+      registerRpcHandlers(deps);
+      const reply = vi.fn();
+      events.on("subagents:rpc:get:reply:req-g4", reply);
+      events.emit("subagents:rpc:get", { requestId: "req-g4", agentId: "gone" });
+
+      await vi.waitFor(() => expect(reply).toHaveBeenCalled());
+      expect(reply).toHaveBeenCalledWith({ success: true, data: { agent: saved } });
+      expect(manager.getSaved).toHaveBeenCalledWith("gone");
     });
 
     it("list returns every record the manager holds, in any status", async () => {
