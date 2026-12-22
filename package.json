@@ -81,6 +81,7 @@
     },
     "@babel/helper-compilation-targets": {
       "semver": "^6.3.2"
-    }
+    },
+    "minimatch": "^11.0.8"
   }
 }
