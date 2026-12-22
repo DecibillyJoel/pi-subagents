@@ -58,7 +58,8 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Install floor Pi
-        run: npm install --no-save @earendil-works/pi-coding-agent@1.1.0 @earendil-works/pi-ai@1.1.0 @earendil-works/pi-tui@1.1.0
+        # Install the pinned compatibility floor on purpose.
+        run: npm install --no-save @earendil-works/pi-coding-agent@1.1.0 @earendil-works/pi-ai@1.1.0 @earendil-works/pi-tui@1.1.0 # zizmor: ignore[adhoc-packages]
       - name: Typecheck against floor Pi
         run: npm run typecheck
       - name: Test suite against floor Pi
@@ -81,7 +82,8 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Install current Pi
-        run: npm install --no-save @earendil-works/pi-coding-agent@latest @earendil-works/pi-ai@latest @earendil-works/pi-tui@latest
+        # Install the latest Pi release on purpose for the forward canary.
+        run: npm install --no-save @earendil-works/pi-coding-agent@latest @earendil-works/pi-ai@latest @earendil-works/pi-tui@latest # zizmor: ignore[adhoc-packages]
       - name: Typecheck against current Pi
         run: npm run typecheck
       - name: Test suite against current Pi
