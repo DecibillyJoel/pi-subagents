@@ -238,11 +238,19 @@ const isMcpToolName = (name: string) => name.startsWith("mcp__") || MCP_RESOURCE
 
 /** Whether `name` matches one of the `tools:` `mcp__` entries: an exact name or a `*` pattern. */
 function matchesToolPattern(name: string, patterns: readonly string[]): boolean {
-  return patterns.some((p) =>
-    p.includes("*")
-      ? new RegExp(`^${p.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`).test(name)
-      : p === name,
-  );
+  return patterns.some((p) => (p.includes("*") ? matchesWildcard(name, p) : p === name));
+}
+
+function matchesWildcard(name: string, pattern: string): boolean {
+  const parts = pattern.split("*");
+  if (!name.startsWith(parts[0]) || !name.endsWith(parts[parts.length - 1])) return false;
+  let index = parts[0].length;
+  for (const part of parts.slice(1, -1)) {
+    const next = name.indexOf(part, index);
+    if (next === -1) return false;
+    index = next + part.length;
+  }
+  return name.length - parts[parts.length - 1].length >= index;
 }
 
 /**

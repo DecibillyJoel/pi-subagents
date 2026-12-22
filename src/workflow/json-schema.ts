@@ -184,16 +184,20 @@ function describeError(error: ErrorObject, root: unknown): string {
   }
 }
 
+const UNSAFE_POINTER_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 /** The value a JSON Pointer names inside `root`, or undefined. */
 function valueAt(root: unknown, pointer: string): unknown {
-  let current = root;
-  for (const token of pointer.split("/").slice(1)) {
-    const key = token.replaceAll("~1", "/").replaceAll("~0", "~");
-    if (Array.isArray(current)) current = current[Number(key)];
-    else if (isNode(current) && Object.hasOwn(current, key)) current = current[key];
-    else return undefined;
-  }
-  return current;
+  return valueAtTokens(root, pointer.split("/").slice(1), 0);
+}
+
+function valueAtTokens(current: unknown, tokens: string[], index: number): unknown {
+  if (index >= tokens.length) return current;
+  const key = tokens[index].replaceAll("~1", "/").replaceAll("~0", "~");
+  if (UNSAFE_POINTER_KEYS.has(key)) return undefined;
+  if (Array.isArray(current)) return valueAtTokens(current[Number(key)], tokens, index + 1);
+  if (isNode(current) && Object.hasOwn(current, key)) return valueAtTokens(current[key], tokens, index + 1);
+  return undefined;
 }
 
 function quoteJson(value: unknown): string | undefined {
