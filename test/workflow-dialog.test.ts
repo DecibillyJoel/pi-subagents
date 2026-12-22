@@ -77,7 +77,15 @@ const styled = (over: DialogOverrides): string[] =>
   styleWorkflowCardLines(layoutWorkflowDialog(input(over)), theme);
 
 /** Strip the fake theme's markup, keeping the text exactly as it is laid out. */
-const stripMarkup = (line: string) => line.replace(/<\/?[a-zA-Z]+>|\*/g, "");
+const stripMarkup = (line: string) => {
+  let out = line;
+  for (;;) {
+    const next = out.replace(/<\/?[a-zA-Z][^>]*>/g, "");
+    if (next === out) break;
+    out = next;
+  }
+  return out.replace(/\*/g, "");
+};
 
 /** Strip the markup and a heading's focus marker / padding. */
 const bare = (line: string) => stripMarkup(line).replace(/^[\s▸>]+/, "");

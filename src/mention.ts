@@ -48,13 +48,18 @@ export function isReservedHandle(handle: string): boolean {
 
 /** Slug of an agent type or name, restricted to the `[\w-]` the grammar allows. */
 export function handleBase(type: string): string {
-  const slug = type.toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, MAX_HANDLE_LENGTH)
-    // The slice can land mid-run and leave the trailing hyphen back.
-    .replace(/-+$/, "");
-  return slug || "agent";
+  const trimmed = trimHyphens(type.toLowerCase().replace(/[^a-z0-9_-]+/g, "-"));
+  const half = trimmed.slice(0, MAX_HANDLE_LENGTH);
+  return trimHyphens(half) || "agent";
+}
+
+/** Remove leading and trailing hyphens in one linear pass. */
+function trimHyphens(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) === 0x2d) start += 1;
+  while (end > start && value.charCodeAt(end - 1) === 0x2d) end -= 1;
+  return value.slice(start, end);
 }
 
 /**

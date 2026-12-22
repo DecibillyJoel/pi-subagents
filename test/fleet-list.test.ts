@@ -44,7 +44,13 @@ const BADGED_CONFIG: AgentConfig = {
  * `<color>` / `*bold*` markers — all three stand in for zero-width escapes.
  */
 function plain(row: string): string {
-  return row.replace(/\u001b\[[0-9;]*m/g, "").replace(/<\/?[a-zA-Z]+>|\*/g, "");
+  let out = row.replace(/\u001b\[[0-9;]*m/g, "");
+  for (;;) {
+    const next = out.replace(/<\/?[a-zA-Z][^>]*>/g, "");
+    if (next === out) break;
+    out = next;
+  }
+  return out.replace(/\*/g, "");
 }
 
 /** A no-op session so a record is "openable" by default (the list hides session-less agents). */
